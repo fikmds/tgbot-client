@@ -145,10 +145,10 @@ class _ChatScreenState extends State<ChatScreen> {
         case 'sticker':
         case 'document':
         case 'audio':
-          final r = await FilePicker.platform.pickFiles(
+          final r = await FilePicker.pickFiles(
             type: kind == 'sticker' || kind == 'document' ? FileType.any : FileType.audio,
           );
-          file = r?.files.single.path == null ? null : File(r!.files.single.path!);
+          file = r.isEmpty ? null : File(r.single.path!);
       }
       if (file == null) return;
 

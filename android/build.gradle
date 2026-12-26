@@ -16,3 +16,13 @@ subprojects {
 tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }
+
+// Force all plugin subprojects to compile against SDK 36
+// (required by newer plugin AAR metadata).
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty("android")) {
+            project.android.compileSdk = Math.max(project.android.compileSdk, 36)
+        }
+    }
+}
