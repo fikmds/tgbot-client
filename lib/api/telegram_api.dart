@@ -168,6 +168,22 @@ class TelegramApi {
         return sendDocument(chatId, f, caption: caption);
     }
   }
+
+  /// Largest photo variant of a photo message.
+  static String? biggestPhotoFileId(Map<String, dynamic> msg) {
+    final photos = msg['photo'];
+    if (photos is! List || photos.isEmpty) return null;
+    final sizes = photos.cast<Map<String, dynamic>>();
+    Map<String, dynamic>? best;
+    for (final s in sizes) {
+      if (best == null || (s['width'] as int) * (s['height'] as int) >
+          (best['width'] as int) * (best['height'] as int)) {
+        best = s;
+      }
+    }
+    return best?['file_id']?.toString();
+  }
+
 }
 
 class ApiException implements Exception {
@@ -273,4 +289,21 @@ extension BotProfileApi on TelegramApi {
     if (res.statusCode != 200) throw ApiException('Failed to download file', '');
     return res.bodyBytes;
   }
+}
+
+extension MessageActionsApi on TelegramApi {
+  Future<void> deleteMessage(int chatId, int messageId) =>
+      _post('deleteMessage', {'chat_id': chatId, 'message_id': messageId});
+
+  Future<void> forwardMessage(int fromChatId, int messageId, int toChatId) =>
+      _post('forwardMessage', {
+        'chat_id': toChatId,
+        'from_chat_id': fromChatId,
+        'message_id': messageId,
+      });
+
+  Future<void> sendChatAction(int chatId, String action) =>
+      _post('sendChatAction', {'chat_id': chatId, 'action': action});
+
+  /// Largest photo variant of a photo message (for previews).
 }

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../api/telegram_api.dart';
 import '../core/poll_service.dart';
 import '../core/store.dart';
+import '../l10n.dart';
 import '../main.dart' show prefs;
 import '../ui/glass.dart';
 import 'chat_info_screen.dart';
@@ -123,16 +124,16 @@ class _HomeShellState extends State<HomeShell> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Chat baru',
+            Text(L10n.of(context).t('newChat'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 12),
             TextField(
               controller: ctrl,
               keyboardType: TextInputType.number,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Chat ID',
-                helperText: 'Kirim /start dulu ke bot supaya bisa chat.',
+              decoration: InputDecoration(
+                labelText: L10n.of(context).t('chatId'),
+                helperText: L10n.of(context).t('chatIdHelp'),
               ),
             ),
             const SizedBox(height: 16),
@@ -153,7 +154,7 @@ class _HomeShellState extends State<HomeShell> {
                       });
                     }
                   },
-                  child: const Text('Buka'),
+                  child: Text(L10n.of(context).t('open')),
                 ),
               ],
             ),
@@ -172,10 +173,10 @@ class _HomeShellState extends State<HomeShell> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Logout?',
+            Text(L10n.of(context).t('logoutQ'),
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 8),
-            const Text('Token akan dihapus dari device ini.'),
+            Text(L10n.of(context).t('logoutBody')),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -271,7 +272,7 @@ class _HomeShellState extends State<HomeShell> {
                                         ListTile(
                                           leading:
                                               const Icon(Icons.person_outline),
-                                          title: const Text('Profil Bot'),
+                                          title: Text(L10n.of(context).t('botProfile')),
                                           onTap: () {
                                             Navigator.pop(context);
                                             Navigator.of(context).push(
@@ -283,7 +284,7 @@ class _HomeShellState extends State<HomeShell> {
                                         ),
                                         ListTile(
                                           leading: const Icon(Icons.logout),
-                                          title: const Text('Logout'),
+                                          title: Text(L10n.of(context).t('logout')),
                                           onTap: () {
                                             Navigator.pop(context);
                                             _logout();
@@ -317,10 +318,10 @@ class _HomeShellState extends State<HomeShell> {
                         _query = v;
                         _applyFilter();
                       },
-                      decoration: const InputDecoration(
-                        icon:
-                            Icon(Icons.search, size: 20, color: Colors.white60),
-                        hintText: 'Cari chat…',
+                      decoration: InputDecoration(
+                        icon: const Icon(Icons.search,
+                            size: 20, color: Colors.white60),
+                        hintText: L10n.of(context).t('searchChats'),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -369,15 +370,15 @@ class _HomeShellState extends State<HomeShell> {
                 child: Center(
                   child: GlassPanel(
                     radius: 24,
-                    child: const Padding(
-                      padding: EdgeInsets.all(20),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.inbox_outlined, size: 48),
+                          const Icon(Icons.inbox_outlined, size: 48),
                           SizedBox(height: 12),
                           Text(
-                            'Belum ada chat.\nKirim pesan ke bot lo,\natau buka chat baru via tombol +',
+                            L10n.of(context).t('noChats'),
                             textAlign: TextAlign.center,
                           ),
                         ],

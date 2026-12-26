@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n.dart';
 import 'screens/home_shell.dart';
 import 'screens/token_screen.dart';
 
@@ -18,8 +20,15 @@ class TgBotApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'TG Bot Client',
+      title: 'Telegram Client',
       debugShowCheckedModeBanner: false,
+      // Follow the system language (EN / ID, EN fallback).
+      supportedLocales: localizationsSupported,
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,

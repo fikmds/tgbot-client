@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
 import '../main.dart' show prefs;
+import '../l10n.dart';
 import '../ui/glass.dart';
 import 'home_shell.dart';
 
@@ -22,7 +23,7 @@ class _TokenScreenState extends State<TokenScreen> {
   Future<void> _connect() async {
     final token = _controller.text.trim();
     if (token.isEmpty) {
-      setState(() => _error = 'Token masih kosong');
+      setState(() => _error = L10n.of(context).t('emptyToken'));
       return;
     }
     setState(() {
@@ -64,9 +65,8 @@ class _TokenScreenState extends State<TokenScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Buat token dari @BotFather lalu paste di bawah.\n'
-                'Token disimpan hanya di device lo.',
+              Text(
+                L10n.of(context).t('tokenHelp'),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
@@ -75,7 +75,7 @@ class _TokenScreenState extends State<TokenScreen> {
                 obscureText: _obscure,
                 keyboardType: TextInputType.visiblePassword,
                 decoration: InputDecoration(
-                  labelText: 'Bot Token (contoh: 123456:ABC-DEF...)',
+                  labelText: L10n.of(context).t('tokenHint'),
                   border: const OutlineInputBorder(),
                   errorText: _error,
                   suffixIcon: IconButton(
