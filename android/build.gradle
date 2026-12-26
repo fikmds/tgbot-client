@@ -18,11 +18,16 @@ tasks.register("clean", Delete) {
 }
 
 // Force all plugin subprojects to compile against SDK 36
-// (required by newer plugin AAR metadata).
+// (required by newer plugin AAR metadata). plugins.withId fires before
+// the project is evaluated, so this is safe for already-evaluated :app.
 subprojects {
-    afterEvaluate { project ->
-        if (project.hasProperty("android")) {
-            project.android.compileSdk = Math.max(project.android.compileSdk, 36)
+    ["com.android.library", "com.android.application"].each { id ->
+        plugins.withId(id) {
+            android {
+                if (compileSdk < 36) {
+                    compileSdk = 36
+                }
+            }
         }
     }
 }
