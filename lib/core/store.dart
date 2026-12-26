@@ -73,13 +73,19 @@ class Store {
   }
 
   Future<void> saveMessage(Map<String, dynamic> msg) async {
-    final chatId = msg['chat'] is Map
-        ? (msg['chat'] as Map)['id'].toString()
-        : (msg['callback_query'] is Map
-            ? (((msg['callback_query'] as Map)['message'] as Map?)?['chat'] as Map?)?['id']
-                    ?.toString() ??
-                ''
-            : '');
+    String chatId = '';
+    final chat = msg['chat'];
+    if (chat is Map) {
+      chatId = chat['id'].toString();
+    } else {
+      final cq = msg['callback_query'];
+      if (cq is Map) {
+        final m = cq['message'];
+        if (m is Map && m['chat'] is Map) {
+          chatId = (m['chat'] as Map)['id'].toString();
+        }
+      }
+    }
     if (chatId.isEmpty) return;
     final key = msg['message_id'] != null
         ? '$chatId-${msg['message_id']}'

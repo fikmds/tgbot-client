@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/telegram_api.dart';
+import '../main.dart' show prefs;
 import 'store.dart';
 
 /// App-wide single long-polling engine.
@@ -41,7 +41,7 @@ class PollService {
   }
 
   void _loop() {
-    unawaited(Future(() async {
+    Future<void> run() async {
       while (_running) {
         try {
           final updates = await _api!.getUpdates(offset: _offset);
@@ -57,7 +57,9 @@ class PollService {
           await Future.delayed(const Duration(seconds: 3));
         }
       }
-    }()));
+    }
+
+    unawaited(run());
   }
 
   Future<void> _absorb(Map<String, dynamic> update) async {
