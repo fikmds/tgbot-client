@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
+import '../core/poll_service.dart';
+import '../core/store.dart';
 import '../main.dart' show prefs;
 import '../ui/glass.dart';
 import 'chat_info_screen.dart';
@@ -23,146 +24,93 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  TelegramApi? _api;
+  late final TelegramApi _api;
   List<Map<String, dynamic>> _chats = [];
   List<Map<String, dynamic>> _filtered = [];
   String _query = '';
-  int _updateOffset = 0;
   bool _loading = true;
   String? _error;
-  StreamSubscription? _pollSub;
+  StreamSubscription<Map<String, dynamic>>? _sub;
   Uint8List? _botPhoto;
 
   @override
   void initState() {
     super.initState();
-    _loadCachedChats();
     _api = TelegramApi(prefs.getString('bot_token') ?? '');
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    if (prefs.getBool('migrated_v2') != true) {
+      await Store.instance.migrateFromPrefs();
+      await prefs.setBool('migrated_v2', true);
+    }
+    await PollService.instance.start(_api);
+    _sub = PollService.instance.stream.listen((_) => _reloadChats());
+    await _reloadChats();
     _loadBotAvatar();
-    _pollLoop();
   }
 
   @override
   void dispose() {
-    _pollSub?.cancel();
+    _sub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _reloadChats() async {
+    try {
+      final chats = await Store.instance.listChats();
+      if (!mounted) return;
+      setState(() {
+        _chats = chats;
+        _loading = false;
+        _error = null;
+      });
+      _applyFilter();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
   }
 
   Future<void> _loadBotAvatar() async {
     try {
-      final photos = await _api!.myProfilePhotos();
+      final photos = await _api.myProfilePhotos();
       if (photos.isNotEmpty && mounted) {
         final sizes =
             (photos.first['sizes'] as List).cast<Map<String, dynamic>>();
         final bytes = Uint8List.fromList(
-            await _api!.downloadFile(sizes.last['file_id'].toString()));
+            await _api.downloadFile(sizes.last['file_id'].toString()));
         setState(() => _botPhoto = bytes);
       }
     } catch (_) {/* optional */}
   }
 
-  void _loadCachedChats() {
-    final raw = prefs.getString('cached_chats');
-    if (raw != null) {
-      setState(() {
-        _chats = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
-        _filtered = _chats;
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _saveCachedChats() async {
-    await prefs.setString('cached_chats', jsonEncode(_chats));
-  }
-
-  Future<void> _pollLoop() async {
-    while (mounted) {
-      try {
-        final updates = await _api!.getUpdates(offset: _updateOffset);
-        if (!mounted) return;
-        if (updates.isNotEmpty) {
-          _updateOffset = (updates.last['update_id'] as int) + 1;
-          _absorbUpdates(updates);
-        }
-        setState(() => _error = null);
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _loading = false;
-          _error = TelegramApi.friendlyError(e);
-        });
-        await Future.delayed(const Duration(seconds: 5));
-      }
-    }
-  }
-
-  void _absorbUpdates(List<Map<String, dynamic>> updates) {
-    bool changed = false;
-    for (final u in updates) {
-      final msg = UpdateParser.messageOf(u);
-      if (msg == null) continue;
-      final key = UpdateParser.chatKey(msg);
-      final chat = UpdateParser.chatOf(msg);
-      final idx = _chats.indexWhere((c) => c['id'] == key);
-      final entry = {
-        'id': key,
-        'title': _chatTitle(chat),
-        'type': chat['type'],
-        'last_text': UpdateParser.summary(msg),
-        'last_date': msg['date'] ?? 0,
-        'unread': idx < 0,
-      };
-      if (idx >= 0) {
-        _chats[idx] = entry;
-      } else {
-        _chats.add(entry);
-      }
-      changed = true;
-    }
-    if (changed) {
-      _chats.sort((a, b) =>
-          ((b['last_date'] ?? 0) as int).compareTo((a['last_date'] ?? 0) as int));
-      _applyFilter();
-      _saveCachedChats();
-    }
-  }
-
   void _applyFilter() {
     final q = _query.toLowerCase();
     setState(() {
-      _loading = false;
       _filtered = q.isEmpty
           ? _chats
           : _chats
-              .where((c) => (c['title'] as String?)?.toLowerCase().contains(q) == true ||
+              .where((c) =>
+                  (c['title'] as String?)?.toLowerCase().contains(q) == true ||
                   (c['last_text'] as String?)?.toLowerCase().contains(q) == true)
               .toList();
     });
-  }
-
-  String _chatTitle(Map<String, dynamic> chat) {
-    final type = chat['type'];
-    if (type == 'private') {
-      return [chat['first_name'], chat['last_name']]
-          .whereType<String>()
-          .join(' ');
-    }
-    return chat['title']?.toString() ??
-        chat['username']?.toString() ??
-        'Chat ${chat['id']}';
   }
 
   void _openChat(Map<String, dynamic> chat) async {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ChatScreen(
         chatId: int.parse(chat['id'].toString()),
-        title: chat['title'].toString(),
-        api: _api!,
+        title: chat['title']?.toString() ?? 'Chat',
+        api: _api,
       ),
     ));
-    setState(() => chat['unread'] = false);
-    _saveCachedChats();
+    _reloadChats();
   }
 
   void _openNewChatDialog() {
@@ -202,7 +150,6 @@ class _HomeShellState extends State<HomeShell> {
                       _openChat({
                         'id': id.toString(),
                         'title': 'Chat $id',
-                        'type': 'private',
                       });
                     }
                   },
@@ -246,6 +193,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
     if (ok == true) {
+      PollService.instance.stop();
       await prefs.clear();
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
@@ -271,48 +219,40 @@ class _HomeShellState extends State<HomeShell> {
               backgroundColor: Colors.transparent,
               flexibleSpace: ClipRect(
                 child: BackdropFilter(
-                  filter:
-                      ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                  filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                   child: FlexibleSpaceBar(
                     background: SafeArea(
                       child: Padding(
-                        padding:
-                            const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                         child: Row(
                           children: [
                             GestureDetector(
                               onTap: () => Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) =>
-                                      ProfileScreen(api: _api!),
+                                  builder: (_) => ProfileScreen(api: _api),
                                 ),
                               ),
                               child: TgAvatar(
                                 name: botName,
                                 size: 52,
-                                photoBytes: _botPhoto == null
-                                    ? null
-                                    : MemoryImage(_botPhoto!),
+                                photoBytes:
+                                    _botPhoto == null ? null : MemoryImage(_botPhoto!),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                mainAxisAlignment:
-                                    MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(botName,
                                       style: const TextStyle(
-                                          fontWeight:
-                                              FontWeight.bold,
+                                          fontWeight: FontWeight.bold,
                                           fontSize: 18)),
                                   if (botUsername.isNotEmpty)
                                     Text('@$botUsername',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.white60)),
+                                        style: const TextStyle(
+                                            fontSize: 12, color: Colors.white60)),
                                 ],
                               ),
                             ),
@@ -321,37 +261,29 @@ class _HomeShellState extends State<HomeShell> {
                               onPressed: () {
                                 showModalBottomSheet(
                                   context: context,
-                                  backgroundColor:
-                                      Colors.transparent,
+                                  backgroundColor: Colors.transparent,
                                   showDragHandle: true,
                                   builder: (_) => GlassPanel(
                                     radius: 28,
                                     child: Column(
-                                      mainAxisSize:
-                                          MainAxisSize.min,
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
                                         ListTile(
-                                          leading: const Icon(
-                                              Icons
-                                                  .person_outline),
-                                          title: const Text(
-                                              'Profil Bot'),
+                                          leading:
+                                              const Icon(Icons.person_outline),
+                                          title: const Text('Profil Bot'),
                                           onTap: () {
                                             Navigator.pop(context);
-                                            Navigator.of(context)
-                                                .push(MaterialPageRoute(
+                                            Navigator.of(context).push(
+                                                MaterialPageRoute(
                                               builder: (_) =>
-                                                  ProfileScreen(
-                                                      api:
-                                                          _api!),
+                                                  ProfileScreen(api: _api),
                                             ));
                                           },
                                         ),
                                         ListTile(
-                                          leading: const Icon(Icons
-                                              .logout),
-                                          title:
-                                              const Text('Logout'),
+                                          leading: const Icon(Icons.logout),
+                                          title: const Text('Logout'),
                                           onTap: () {
                                             Navigator.pop(context);
                                             _logout();
@@ -374,21 +306,20 @@ class _HomeShellState extends State<HomeShell> {
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(64),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: GlassPanel(
                     radius: 18,
                     blur: 18,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     child: TextField(
                       onChanged: (v) {
                         _query = v;
                         _applyFilter();
                       },
                       decoration: const InputDecoration(
-                        icon: Icon(Icons.search,
-                            size: 20, color: Colors.white60),
+                        icon:
+                            Icon(Icons.search, size: 20, color: Colors.white60),
                         hintText: 'Cari chat…',
                         border: InputBorder.none,
                         isDense: true,
@@ -417,8 +348,7 @@ class _HomeShellState extends State<HomeShell> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(_error!,
-                                    style: const TextStyle(
-                                        fontSize: 12)),
+                                    style: const TextStyle(fontSize: 12)),
                               ),
                             ],
                           ),
@@ -461,14 +391,17 @@ class _HomeShellState extends State<HomeShell> {
                 delegate: SliverChildBuilderDelegate(
                   (ctx, i) {
                     final c = _filtered[i];
-                    final title = c['title'].toString();
+                    final title = c['title']?.toString() ?? 'Chat';
                     final date = c['last_date'] != null
                         ? DateTime.fromMillisecondsSinceEpoch(
                             (c['last_date'] as int) * 1000)
                         : null;
+                    final now = DateTime.now();
                     final timeStr = date == null
                         ? ''
-                        : (DateTime.now().difference(date).inDays == 0
+                        : (date.day == now.day &&
+                                date.month == now.month &&
+                                date.year == now.year
                             ? '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}'
                             : '${date.day}/${date.month}');
                     return ListTile(
@@ -484,29 +417,14 @@ class _HomeShellState extends State<HomeShell> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white54),
                       ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(timeStr,
-                              style: const TextStyle(
-                                  fontSize: 11, color: Colors.white38)),
-                          if (c['unread'] == true)
-                            Container(
-                              margin: const EdgeInsets.only(top: 4),
-                              padding: const EdgeInsets.all(6),
-                              decoration: const BoxDecoration(
-                                color: Tg.accent,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                        ],
-                      ),
+                      trailing: Text(timeStr,
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.white38)),
                       onTap: () => _openChat(c),
                       onLongPress: () => Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => ChatInfoScreen(
-                            api: _api!,
+                            api: _api,
                             chatId: int.parse(c['id'].toString()),
                             title: title,
                           ),

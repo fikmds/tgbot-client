@@ -35,17 +35,22 @@ jobs:
       - name: Build debug APK (unsigned install-friendly)
         run: flutter build apk --debug
 
+      - name: Rename APKs
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk Telegram-Client.apk
+          cp build/app/outputs/flutter-apk/app-debug.apk Telegram-Client-debug.apk
+
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tgbot-client-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Telegram-Client-apk
+          path: Telegram-Client.apk
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tgbot-client-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: Telegram-Client-debug-apk
+          path: Telegram-Client-debug.apk
 
   release:
     if: startsWith(github.ref, 'refs/tags/')

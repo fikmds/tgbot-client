@@ -9,7 +9,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../api/telegram_api.dart';
-import '../main.dart' show prefs;
+import '../core/poll_service.dart';
+import '../core/store.dart';
 import '../ui/glass.dart';
 import 'chat_info_screen.dart';
 
@@ -37,68 +38,50 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   List<Map<String, dynamic>> _messages = [];
-  int _updateOffset = 0;
   bool _sending = false;
+  StreamSubscription<Map<String, dynamic>>? _sub;
 
   @override
   void initState() {
     super.initState();
+    PollService.instance.openChatId = widget.chatId.toString();
     _loadHistory();
-    _pollLoop();
+    _sub = PollService.instance.stream.listen(_onUpdate);
   }
 
   @override
   void dispose() {
+    _sub?.cancel();
+    PollService.instance.openChatId = null;
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  String get _storeKey => 'chat_history_${widget.chatId}';
+  Future<void> _loadHistory() async {
+    final msgs = await Store.instance.messagesOf('${widget.chatId}');
+    if (!mounted) return;
+    setState(() => _messages = msgs);
+    _jumpBottom();
+  }
 
-  void _loadHistory() {
-    final raw = prefs.getString(_storeKey);
-    if (raw != null) {
-      setState(() =>
-          _messages = (jsonDecode(raw) as List).cast<Map<String, dynamic>>());
+  void _onUpdate(Map<String, dynamic> update) {
+    final msg = UpdateParser.messageOf(update);
+    if (msg != null && UpdateParser.chatKey(msg) == '${widget.chatId}') {
+      _messages.add(msg);
+      setState(() {});
       _jumpBottom();
     }
-  }
-
-  Future<void> _saveHistory() async {
-    // keep last 200 messages per chat
-    final trimmed = _messages.length > 200
-        ? _messages.sublist(_messages.length - 200)
-        : _messages;
-    await prefs.setString(_storeKey, jsonEncode(trimmed));
-  }
-
-  Future<void> _pollLoop() async {
-    while (mounted) {
-      try {
-        final updates = await widget.api.getUpdates(offset: _updateOffset);
-        if (!mounted) return;
-        if (updates.isNotEmpty) {
-          _updateOffset = (updates.last['update_id'] as int) + 1;
-          for (final u in updates) {
-            final msg = UpdateParser.messageOf(u);
-            if (msg != null && UpdateParser.chatKey(msg) == '${widget.chatId}') {
-              _messages.add(msg);
-            }
-            if (u.containsKey('callback_query')) {
-              final cq = Map<String, dynamic>.from(u['callback_query'] as Map);
-              final cqMsg =
-                  cq['message'] == null ? null : Map<String, dynamic>.from(cq['message'] as Map);
-              if (cqMsg != null) _messages.add({'callback_query': cq, 'date': cqMsg['date']});
-            }
-          }
-          setState(() {});
-          _jumpBottom();
-          _saveHistory();
-        }
-      } catch (_) {
-        await Future.delayed(const Duration(seconds: 5));
+    if (update.containsKey('callback_query')) {
+      final cq = Map<String, dynamic>.from(update['callback_query'] as Map);
+      final cqMsg = cq['message'] == null
+          ? null
+          : Map<String, dynamic>.from(cq['message'] as Map);
+      if (cqMsg != null && cqMsg['chat']['id'] == widget.chatId) {
+        _messages.add({'callback_query': cq, 'date': cqMsg['date']});
+        setState(() {});
+        _jumpBottom();
       }
     }
   }
@@ -124,9 +107,9 @@ class _ChatScreenState extends State<ChatScreen> {
       final sent = await widget.api.sendMessage(widget.chatId, text);
       _messages.add(Map<String, dynamic>.from(sent as Map)
         ..['out'] = true);
+      await Store.instance.saveMessage(Map<String, dynamic>.from(sent)..['out'] = true);
       setState(() {});
       _jumpBottom();
-      _saveHistory();
     } catch (e) {
       _toast(TelegramApi.friendlyError(e));
     } finally {
@@ -162,9 +145,9 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => _sending = true);
       final sent = await widget.api.sendAttachment(widget.chatId, kind, file, caption: caption);
       _messages.add(Map<String, dynamic>.from(sent as Map)..['out'] = true);
+      await Store.instance.saveMessage(Map<String, dynamic>.from(sent)..['out'] = true);
       setState(() {});
       _jumpBottom();
-      _saveHistory();
     } catch (e) {
       _toast(TelegramApi.friendlyError(e));
     } finally {
