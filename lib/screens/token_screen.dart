@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
 import '../main.dart' show prefs;
+import '../ui/glass.dart';
 import 'home_shell.dart';
 
 /// First-launch screen: user pastes the token from @BotFather.
@@ -45,8 +46,10 @@ class _TokenScreenState extends State<TokenScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
+    return TgBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -98,6 +101,7 @@ class _TokenScreenState extends State<TokenScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

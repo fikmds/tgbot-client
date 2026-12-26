@@ -23,6 +23,14 @@ class TgBotApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
+        scaffoldBackgroundColor: Colors.transparent,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+        ),
+        dialogTheme: const DialogThemeData(backgroundColor: Colors.transparent),
+        bottomSheetTheme:
+            const BottomSheetThemeData(backgroundColor: Colors.transparent),
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF2AABEE),
           brightness: Brightness.dark,

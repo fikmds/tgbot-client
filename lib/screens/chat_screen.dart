@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import 'package:intl/intl.dart';
 
 import '../api/telegram_api.dart';
 import '../main.dart' show prefs;
+import '../ui/glass.dart';
+import 'chat_info_screen.dart';
 
 /// One conversation: history, live updates, input bar with full
 /// attachment menu (photo, video, document, audio, sticker, location,
@@ -263,15 +266,17 @@ class _ChatScreenState extends State<ChatScreen> {
   void _attachmentSheet() {
     showModalBottomSheet(
       context: context,
+      backgroundColor: Colors.transparent,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
+      builder: (ctx) => GlassPanel(
+        radius: 28,
         child: Wrap(
           children: [
             _sheetTile(ctx, Icons.photo, 'Photo', () => _pickAndSend('photo')),
             _sheetTile(ctx, Icons.videocam, 'Video', () => _pickAndSend('video')),
             _sheetTile(ctx, Icons.insert_drive_file, 'Document', () => _pickAndSend('document')),
             _sheetTile(ctx, Icons.music_note, 'Audio', () => _pickAndSend('audio')),
-            _sheetTile(ctx, Icons.sticky_note_2_outlined, 'Sticker (file .webp/.tgs)', () => _pickAndSend('sticker')),
+            _sheetTile(ctx, Icons.sticky_note_2_outlined, 'Sticker (.webp/.tgs)', () => _pickAndSend('sticker')),
             _sheetTile(ctx, Icons.location_on, 'Location', _sendLocation),
             _sheetTile(ctx, Icons.contact_phone, 'Contact', _sendContact),
             _sheetTile(ctx, Icons.poll, 'Poll', _sendPoll),
@@ -408,70 +413,114 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: Column(
-        children: [
-          Expanded(
-            child: _messages.isEmpty
-                ? const Center(
-                    child: Text('Belum ada pesan di chat ini.\nKirim sesuatu atau tunggu update masuk.',
-                        textAlign: TextAlign.center))
-                : ListView.builder(
-                    controller: _scroll,
-                    itemCount: _messages.length,
-                    itemBuilder: (ctx, i) => _bubble(_messages[i], i),
-                  ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: _sending ? null : _attachmentSheet,
-                    icon: const Icon(Icons.attach_file),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      focusNode: _focus,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendText(),
-                      decoration: InputDecoration(
-                        hintText: 'Message…',
-                        filled: true,
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  _sending
-                      ? const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2)),
-                        )
-                      : IconButton.filled(
-                          onPressed: _sendText,
-                          icon: const Icon(Icons.send),
-                        ),
-                ],
+    return TgBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => ChatInfoScreen(
+                api: widget.api,
+                chatId: widget.chatId,
+                title: widget.title,
               ),
+            )),
+            child: Row(
+              children: [
+                TgAvatar(name: widget.title, size: 36),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const Text('tap untuk info',
+                          style: TextStyle(fontSize: 10, color: Colors.white38)),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: _messages.isEmpty
+                  ? Center(
+                      child: GlassPanel(
+                        radius: 24,
+                        child: const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text(
+                            'Belum ada pesan di chat ini.\nKirim sesuatu atau tunggu update masuk.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      itemCount: _messages.length,
+                      itemBuilder: (ctx, i) => _bubble(_messages[i], i),
+                    ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                child: GlassPanel(
+                  radius: 26,
+                  blur: 22,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: _sending ? null : _attachmentSheet,
+                        icon: const Icon(Icons.attach_file, color: Tg.accent),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _input,
+                          focusNode: _focus,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _sendText(),
+                          style: const TextStyle(fontSize: 15),
+                          decoration: const InputDecoration(
+                            hintText: 'Message…',
+                            border: InputBorder.none,
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      _sending
+                          ? const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2)),
+                            )
+                          : IconButton(
+                              onPressed: _sendText,
+                              icon: const Icon(Icons.arrow_upward,
+                                  color: Tg.accent),
+                            ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

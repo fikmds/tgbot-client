@@ -21,6 +21,13 @@ class TelegramApi {
     return 'Unexpected error: $e';
   }
 
+  Future<dynamic> _get(String method) async {
+    final res = await http
+        .get(Uri.parse('$_base/$method'))
+        .timeout(const Duration(seconds: 60));
+    return _parse(res, method);
+  }
+
   Future<dynamic> _post(String method, [Map<String, dynamic>? fields]) async {
     try {
       final res = await http
@@ -213,5 +220,57 @@ class UpdateParser {
     if (msg.containsKey('new_chat_members')) return '👋 New member joined';
     if (msg.containsKey('left_chat_member')) return '🚪 Member left';
     return 'Unsupported message';
+  }
+}
+
+// ---- Profile management (bot) ----
+
+extension BotProfileApi on TelegramApi {
+  Future<Map<String, dynamic>> getMyName() async => Map<String, dynamic>.from(await _get('getMyName') as Map);
+  Future<Map<String, dynamic>> getMyDescription() async => Map<String, dynamic>.from(await _get('getMyDescription') as Map);
+  Future<Map<String, dynamic>> getMyShortDescription() async =>
+      Map<String, dynamic>.from(await _get('getMyShortDescription') as Map);
+
+  Future<void> setMyName(String name) =>
+      _post('setMyName', {'name': name});
+  Future<void> setMyDescription(String description) =>
+      _post('setMyDescription', {'description': description});
+  Future<void> setMyShortDescription(String desc) =>
+      _post('setMyShortDescription', {'short_description': desc});
+
+  /// Uploads a new bot profile photo (setMyProfilePhoto, InputProfilePhotoStatic).
+  Future<void> setMyProfilePhoto(File f) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$_base/setMyProfilePhoto'))
+      ..fields['photo'] = '{"type":"static","photo":"attach://pp"}'
+      ..files.add(await http.MultipartFile.fromPath('pp', f.path));
+    final streamed = await req.send().timeout(const Duration(seconds: 120));
+    final res = await http.Response.fromStream(streamed);
+    _parse(res, 'setMyProfilePhoto');
+  }
+
+  /// Current chat info (title, photo, bio, username, ...).
+  Future<Map<String, dynamic>> getChat(int chatId) async =>
+      Map<String, dynamic>.from(await _post('getChat', {'chat_id': chatId}) as Map);
+
+  /// Bot avatar (works via getUserProfilePhotos on the bot's own id).
+  Future<List<Map<String, dynamic>>> myProfilePhotos() async {
+    final me = await getMe();
+    final res = await _post('getUserProfilePhotos', {
+      'user_id': me['id'],
+      'limit': 1,
+    });
+    final photos = (res['photos'] as List?) ?? [];
+    return photos.cast<Map<String, dynamic>>();
+  }
+
+  /// Downloads a file by file_id, returns raw bytes (photos etc.).
+  Future<List<int>> downloadFile(String fileId) async {
+    final f = await _post('getFile', {'file_id': fileId});
+    final path = f['file_path']?.toString() ?? '';
+    final res = await http
+        .get(Uri.parse('https://api.telegram.org/file/bot$token/$path'))
+        .timeout(const Duration(seconds: 60));
+    if (res.statusCode != 200) throw ApiException('Failed to download file', '');
+    return res.bodyBytes;
   }
 }

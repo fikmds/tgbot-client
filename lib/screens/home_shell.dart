@@ -1,14 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
 import '../main.dart' show prefs;
+import '../ui/glass.dart';
+import 'chat_info_screen.dart';
 import 'chat_screen.dart';
+import 'profile_screen.dart';
 import 'token_screen.dart';
 
-/// Main shell: chat list with live long-polling updates + drawer.
+/// Telegram-style chat list with liquid glass header, search and
+/// avatar-tap access to the bot profile.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -19,33 +25,48 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   TelegramApi? _api;
   List<Map<String, dynamic>> _chats = [];
+  List<Map<String, dynamic>> _filtered = [];
+  String _query = '';
   int _updateOffset = 0;
   bool _loading = true;
   String? _error;
-  Timer? _pollTimer;
   StreamSubscription? _pollSub;
+  Uint8List? _botPhoto;
 
   @override
   void initState() {
     super.initState();
     _loadCachedChats();
-    _startPolling();
+    _api = TelegramApi(prefs.getString('bot_token') ?? '');
+    _loadBotAvatar();
+    _pollLoop();
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
     _pollSub?.cancel();
     super.dispose();
   }
 
-  String get _token => prefs.getString('bot_token') ?? '';
+  Future<void> _loadBotAvatar() async {
+    try {
+      final photos = await _api!.myProfilePhotos();
+      if (photos.isNotEmpty && mounted) {
+        final sizes =
+            (photos.first['sizes'] as List).cast<Map<String, dynamic>>();
+        final bytes = Uint8List.fromList(
+            await _api!.downloadFile(sizes.last['file_id'].toString()));
+        setState(() => _botPhoto = bytes);
+      }
+    } catch (_) {/* optional */}
+  }
 
   void _loadCachedChats() {
     final raw = prefs.getString('cached_chats');
     if (raw != null) {
       setState(() {
         _chats = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+        _filtered = _chats;
         _loading = false;
       });
     }
@@ -55,19 +76,13 @@ class _HomeShellState extends State<HomeShell> {
     await prefs.setString('cached_chats', jsonEncode(_chats));
   }
 
-  void _startPolling() {
-    _api = TelegramApi(_token);
-    _pollLoop();
-  }
-
   Future<void> _pollLoop() async {
     while (mounted) {
       try {
         final updates = await _api!.getUpdates(offset: _updateOffset);
         if (!mounted) return;
         if (updates.isNotEmpty) {
-          _updateOffset =
-              (updates.last['update_id'] as int) + 1; // ack old updates
+          _updateOffset = (updates.last['update_id'] as int) + 1;
           _absorbUpdates(updates);
         }
         setState(() => _error = null);
@@ -108,18 +123,30 @@ class _HomeShellState extends State<HomeShell> {
     if (changed) {
       _chats.sort((a, b) =>
           ((b['last_date'] ?? 0) as int).compareTo((a['last_date'] ?? 0) as int));
-      setState(() => _loading = false);
+      _applyFilter();
       _saveCachedChats();
     }
+  }
+
+  void _applyFilter() {
+    final q = _query.toLowerCase();
+    setState(() {
+      _loading = false;
+      _filtered = q.isEmpty
+          ? _chats
+          : _chats
+              .where((c) => (c['title'] as String?)?.toLowerCase().contains(q) == true ||
+                  (c['last_text'] as String?)?.toLowerCase().contains(q) == true)
+              .toList();
+    });
   }
 
   String _chatTitle(Map<String, dynamic> chat) {
     final type = chat['type'];
     if (type == 'private') {
-      return [
-        chat['first_name'],
-        chat['last_name'],
-      ].whereType<String>().join(' ');
+      return [chat['first_name'], chat['last_name']]
+          .whereType<String>()
+          .join(' ');
     }
     return chat['title']?.toString() ??
         chat['username']?.toString() ??
@@ -131,7 +158,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (_) => ChatScreen(
         chatId: int.parse(chat['id'].toString()),
         title: chat['title'].toString(),
-        api: TelegramApi(_token),
+        api: _api!,
       ),
     ));
     setState(() => chat['unread'] = false);
@@ -142,37 +169,49 @@ class _HomeShellState extends State<HomeShell> {
     final ctrl = TextEditingController();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Chat baru'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Chat ID',
-            helperText:
-                'ID numerik user/grup/channel. Kirim /start dulu ke bot supaya bot bisa chat.',
-          ),
+      builder: (ctx) => GlassPanel(
+        radius: 28,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Chat baru',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Chat ID',
+                helperText: 'Kirim /start dulu ke bot supaya bisa chat.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Batal')),
+                FilledButton(
+                  onPressed: () {
+                    final id = int.tryParse(ctrl.text.trim());
+                    Navigator.pop(ctx);
+                    if (id != null) {
+                      _openChat({
+                        'id': id.toString(),
+                        'title': 'Chat $id',
+                        'type': 'private',
+                      });
+                    }
+                  },
+                  child: const Text('Buka'),
+                ),
+              ],
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final id = int.tryParse(ctrl.text.trim());
-              Navigator.pop(ctx);
-              if (id != null) {
-                _openChat({
-                  'id': id.toString(),
-                  'title': 'Chat $id',
-                  'type': 'private',
-                });
-              }
-            },
-            child: const Text('Buka'),
-          ),
-        ],
       ),
     );
   }
@@ -180,23 +219,33 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _logout() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Logout?'),
-        content: const Text('Token akan dihapus dari device ini.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Logout'),
-          ),
-        ],
+      builder: (ctx) => GlassPanel(
+        radius: 28,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Logout?',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 8),
+            const Text('Token akan dihapus dari device ini.'),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Batal')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Logout')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     if (ok == true) {
-      _pollTimer?.cancel();
       await prefs.clear();
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
@@ -210,114 +259,278 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final botName = prefs.getString('bot_name') ?? 'Bot';
     final botUsername = prefs.getString('bot_username') ?? '';
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(botName),
-            if (botUsername.isNotEmpty)
-              Text('@$botUsername', style: const TextStyle(fontSize: 12)),
-          ],
-        ),
-        actions: [
-          if (_error != null)
-            IconButton(
-              icon: const Icon(Icons.error_outline, color: Colors.redAccent),
-              tooltip: _error,
-              onPressed: () {},
-            ),
-        ],
-      ),
-      drawer: Drawer(
-        child: ListView(
-          children: [
-            UserAccountsDrawerHeader(
-              accountName: Text(botName),
-              accountEmail: Text(botUsername.isNotEmpty ? '@$botUsername' : ''),
-              currentAccountPicture: const CircleAvatar(
-                child: Icon(Icons.smart_toy),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.add_comment_outlined),
-              title: const Text('Chat baru (by ID)'),
-              onTap: () {
-                Navigator.pop(context);
-                _openNewChatDialog();
-              },
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Logout'),
-              onTap: _logout,
-            ),
-            AboutListTile(
-              applicationName: 'TG Bot Client',
-              applicationVersion: '1.0.0',
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openNewChatDialog,
-        icon: const Icon(Icons.chat_bubble_outline),
-        label: const Text('New Chat'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _chats.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.inbox_outlined, size: 64),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Belum ada chat.\n'
-                          'Kirim pesan ke bot lo di Telegram, '
-                          'atau buka chat baru pakai Chat ID.',
-                          textAlign: TextAlign.center,
+    return TgBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              expandedHeight: 150,
+              pinned: true,
+              automaticallyImplyLeading: false,
+              backgroundColor: Colors.transparent,
+              flexibleSpace: ClipRect(
+                child: BackdropFilter(
+                  filter:
+                      ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                  child: FlexibleSpaceBar(
+                    background: SafeArea(
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        child: Row(
+                          children: [
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      ProfileScreen(api: _api!),
+                                ),
+                              ),
+                              child: TgAvatar(
+                                name: botName,
+                                size: 52,
+                                photoBytes: _botPhoto == null
+                                    ? null
+                                    : MemoryImage(_botPhoto!),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.center,
+                                children: [
+                                  Text(botName,
+                                      style: const TextStyle(
+                                          fontWeight:
+                                              FontWeight.bold,
+                                          fontSize: 18)),
+                                  if (botUsername.isNotEmpty)
+                                    Text('@$botUsername',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.white60)),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.more_vert),
+                              onPressed: () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  backgroundColor:
+                                      Colors.transparent,
+                                  showDragHandle: true,
+                                  builder: (_) => GlassPanel(
+                                    radius: 28,
+                                    child: Column(
+                                      mainAxisSize:
+                                          MainAxisSize.min,
+                                      children: [
+                                        ListTile(
+                                          leading: const Icon(
+                                              Icons
+                                                  .person_outline),
+                                          title: const Text(
+                                              'Profil Bot'),
+                                          onTap: () {
+                                            Navigator.pop(context);
+                                            Navigator.of(context)
+                                                .push(MaterialPageRoute(
+                                              builder: (_) =>
+                                                  ProfileScreen(
+                                                      api:
+                                                          _api!),
+                                            ));
+                                          },
+                                        ),
+                                        ListTile(
+                                          leading: const Icon(Icons
+                                              .logout),
+                                          title:
+                                              const Text('Logout'),
+                                          onTap: () {
+                                            Navigator.pop(context);
+                                            _logout();
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: () async {
-                    _absorbUpdates(await _api!.getUpdates(offset: _updateOffset, timeoutSec: 0));
-                  },
-                  child: ListView.separated(
-                    itemCount: _chats.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (ctx, i) {
-                      final c = _chats[i];
-                      return ListTile(
-                        leading: CircleAvatar(child: Text(c['title'][0].toUpperCase())),
-                        title: Text(
-                          c['title'].toString(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          c['last_text']?.toString() ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: c['unread'] == true
-                            ? const CircleAvatar(
-                                radius: 5,
-                                backgroundColor: Color(0xFF2AABEE),
-                              )
-                            : null,
-                        onTap: () => _openChat(c),
-                      );
-                    },
+                    titlePadding: EdgeInsets.zero,
                   ),
                 ),
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(64),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: GlassPanel(
+                    radius: 18,
+                    blur: 18,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 4),
+                    child: TextField(
+                      onChanged: (v) {
+                        _query = v;
+                        _applyFilter();
+                      },
+                      decoration: const InputDecoration(
+                        icon: Icon(Icons.search,
+                            size: 20, color: Colors.white60),
+                        hintText: 'Cari chat…',
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  children: [
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: GlassPanel(
+                          radius: 14,
+                          blur: 14,
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.error_outline,
+                                  color: Colors.redAccent, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(_error!,
+                                    style: const TextStyle(
+                                        fontSize: 12)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            ),
+            if (_loading && _chats.isEmpty)
+              const SliverFillRemaining(
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_filtered.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: GlassPanel(
+                    radius: 24,
+                    child: const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.inbox_outlined, size: 48),
+                          SizedBox(height: 12),
+                          Text(
+                            'Belum ada chat.\nKirim pesan ke bot lo,\natau buka chat baru via tombol +',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (ctx, i) {
+                    final c = _filtered[i];
+                    final title = c['title'].toString();
+                    final date = c['last_date'] != null
+                        ? DateTime.fromMillisecondsSinceEpoch(
+                            (c['last_date'] as int) * 1000)
+                        : null;
+                    final timeStr = date == null
+                        ? ''
+                        : (DateTime.now().difference(date).inDays == 0
+                            ? '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}'
+                            : '${date.day}/${date.month}');
+                    return ListTile(
+                      leading: TgAvatar(name: title),
+                      title: Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        c['last_text']?.toString() ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(timeStr,
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.white38)),
+                          if (c['unread'] == true)
+                            Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.all(6),
+                              decoration: const BoxDecoration(
+                                color: Tg.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                        ],
+                      ),
+                      onTap: () => _openChat(c),
+                      onLongPress: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ChatInfoScreen(
+                            api: _api!,
+                            chatId: int.parse(c['id'].toString()),
+                            title: title,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  childCount: _filtered.length,
+                ),
+              ),
+          ],
+        ),
+        floatingActionButton: GlassPanel(
+          radius: 28,
+          blur: 20,
+          padding: EdgeInsets.zero,
+          child: FloatingActionButton(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            onPressed: _openNewChatDialog,
+            child: const Icon(Icons.edit_outlined),
+          ),
+        ),
+      ),
     );
   }
 }
