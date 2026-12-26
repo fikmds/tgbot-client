@@ -1,0 +1,36 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'screens/home_shell.dart';
+import 'screens/token_screen.dart';
+
+late SharedPreferences prefs;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  prefs = await SharedPreferences.getInstance();
+  runApp(const TgBotApp());
+}
+
+class TgBotApp extends StatelessWidget {
+  const TgBotApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'TG Bot Client',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF2AABEE),
+          brightness: Brightness.dark,
+        ),
+      ),
+      home: prefs.getString('bot_token') == null
+          ? const TokenScreen()
+          : const HomeShell(),
+    );
+  }
+}
