@@ -21,6 +21,7 @@ class PollService {
   TelegramApi? _api;
   int _offset = 0;
   bool _running = false;
+  int _loopGen = 0;
   String? openChatId; // set by ChatScreen; suppress notifications there
 
   final _notifications = FlutterLocalNotificationsPlugin();
@@ -41,10 +42,12 @@ class PollService {
   }
 
   void _loop() {
+    final gen = _loopGen;
     Future<void> run() async {
-      while (_running) {
+      while (_running && _loopGen == gen) {
         try {
           final updates = await _api!.getUpdates(offset: _offset);
+          if (!_running || _loopGen != gen) return;
           if (updates.isNotEmpty) {
             _offset = (updates.last['update_id'] as int) + 1;
             await prefs.setInt('update_offset', _offset);
@@ -53,7 +56,15 @@ class PollService {
               await _absorb(u);
             }
           }
-        } catch (_) {
+        } catch (e) {
+          if (!_running || _loopGen != gen) return;
+          // Bad token: stop polling and surface the error instead of
+          // retrying forever in silence.
+          if (e is ApiException && e.statusCode == 401) {
+            _running = false;
+            _controller.addError(e);
+            return;
+          }
           await Future.delayed(const Duration(seconds: 3));
         }
       }
@@ -104,5 +115,8 @@ class PollService {
     );
   }
 
-  void stop() => _running = false;
+  void stop() {
+    _running = false;
+    _loopGen++; // kill any in-flight long-poll loop
+  }
 }

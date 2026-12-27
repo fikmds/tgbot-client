@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
@@ -33,6 +35,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _loading = true;
   String? _error;
   StreamSubscription<Map<String, dynamic>>? _sub;
+  Timer? _reloadDeb;
 
   @override
   void initState() {
@@ -47,14 +50,21 @@ class _HomeShellState extends State<HomeShell> {
       await prefs.setBool('migrated_v2', true);
     }
     await PollService.instance.start(_api);
-    _sub = PollService.instance.stream.listen((_) => _reloadChats());
+    _sub = PollService.instance.stream.listen((_) => _scheduleReload());
     await _reloadChats();
     BotProfile.instance.refresh(_api);
   }
 
   @override
+  /// Debounced: a burst of updates reloads the list once, not per update.
+  void _scheduleReload() {
+    _reloadDeb?.cancel();
+    _reloadDeb = Timer(const Duration(milliseconds: 400), _reloadChats);
+  }
+
   void dispose() {
     _sub?.cancel();
+    _reloadDeb?.cancel();
     super.dispose();
   }
 
@@ -129,7 +139,7 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Batal')),
+                    child: Text(L10n.of(context).t('cancel'))),
                 FilledButton(
                   onPressed: () {
                     final id = int.tryParse(ctrl.text.trim());
@@ -170,10 +180,10 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('Batal')),
+                    child: Text(L10n.of(context).t('cancel'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('Logout')),
+                    child: Text(L10n.of(context).t('logout'))),
               ],
             ),
           ],

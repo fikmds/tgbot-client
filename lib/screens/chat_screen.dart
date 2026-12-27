@@ -42,6 +42,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   List<Map<String, dynamic>> _messages = [];
+  int _loadGen = 0;
   bool _sending = false;
   StreamSubscription<Map<String, dynamic>>? _sub;
   Map<String, dynamic>? _replyTo;
@@ -57,6 +58,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _typingTimer?.cancel();
     PollService.instance.openChatId = null;
     _input.dispose();
     _focus.dispose();
@@ -67,13 +69,15 @@ class _ChatScreenState extends State<ChatScreen> {
   L10n get _s => L10n.of(context);
 
   Future<void> _loadHistory() async {
+    final gen = ++_loadGen;
     final msgs = await Store.instance.messagesOf('${widget.chatId}');
-    if (!mounted) return;
+    if (!mounted || gen != _loadGen) return;
     setState(() => _messages = msgs);
     _jumpBottom();
   }
 
   void _onUpdate(Map<String, dynamic> update) {
+    _loadGen++; // invalidate any history load in flight
     final msg = UpdateParser.messageOf(update);
     if (msg != null && UpdateParser.chatKey(msg) == '${widget.chatId}') {
       final existing = _messages.indexWhere((m) =>
@@ -121,6 +125,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final sent = await widget.api.sendMessage(widget.chatId, text,
           replyTo: _replyTo?['message_id'] as int?);
+      if (!mounted) return;
       final out = Map<String, dynamic>.from(sent as Map)..['out'] = true;
       _messages.add(out);
       await Store.instance.saveMessage(out);
@@ -155,7 +160,7 @@ class _ChatScreenState extends State<ChatScreen> {
           );
           file = r.isEmpty ? null : File(r.single.path!);
       }
-      if (file == null) return;
+      if (file == null || !mounted) return;
 
       final caption = await _askText('${_s.t('captionFor')} $kind',
           optional: true);
@@ -164,6 +169,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => _sending = true);
       final sent = await widget.api.sendAttachment(widget.chatId, kind, file,
           caption: caption);
+      if (!mounted) return;
       final out = Map<String, dynamic>.from(sent as Map)..['out'] = true;
       _messages.add(out);
       await Store.instance.saveMessage(out);
@@ -703,6 +709,9 @@ class _ChatScreenState extends State<ChatScreen> {
     return TgBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
+        // Avoid full-body relayout on every keyboard animation frame;
+        // the input bar follows the insets explicitly (smoother, less jank).
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           title: GestureDetector(
@@ -813,10 +822,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                  8,
+                  4,
+                  8,
+                  8 +
+                      MediaQuery.viewInsetsOf(context)
+                          .bottom), // keyboard height
                 child: GlassPanel(
                   radius: 26,
                   blur: 22,
@@ -864,7 +877,6 @@ class _ChatScreenState extends State<ChatScreen> {
                     ],
                   ),
                 ),
-              ),
             ),
           ],
         ),
@@ -911,7 +923,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: OutlinedButton(
                     onPressed: hasCb
                         ? () => _answerCallback(
-                            msgIndex, b['callback_data'].toString())
+                            _messages[msgIndex],
+                            b['callback_data'].toString())
                         : null,
                     child: Text(
                       text,
@@ -928,9 +941,9 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Future<void> _answerCallback(int msgIndex, String data) async {
+  Future<void> _answerCallback(
+      Map<String, dynamic> m, String data) async {
     try {
-      final m = _messages[msgIndex];
       if (m.containsKey('callback_query')) {
         final cq = Map<String, dynamic>.from(m['callback_query'] as Map);
         await widget.api.answerCallbackQuery(cq['id'].toString());

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:path/path.dart';
@@ -12,11 +13,21 @@ class Store {
   static final Store instance = Store._();
 
   Database? _db;
+  final _dbReady = Completer<Database>();
 
+  /// Single shared open (completer-guarded) — concurrent first calls
+  /// never open the database twice.
   Future<Database> get db async {
     if (_db != null) return _db!;
+    if (!_dbReady.isCompleted) {
+      _dbReady.complete(_open());
+    }
+    return _dbReady.future;
+  }
+
+  Future<Database> _open() async {
     final dir = await getDatabasesPath();
-    _db = await openDatabase(
+    final db = await openDatabase(
       join(dir, 'teleclient.db'),
       version: 1,
       onCreate: (db, v) async {
@@ -38,7 +49,8 @@ class Store {
             'CREATE INDEX idx_msg_chat ON messages(chat_id, date)');
       },
     );
-    return _db!;
+    _db = db;
+    return db;
   }
 
   Future<void> upsertChat({

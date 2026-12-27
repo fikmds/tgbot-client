@@ -63,7 +63,9 @@ class TelegramApi {
     final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     if (body['ok'] != true) {
       final desc = body['description'] ?? 'Unknown error';
-      throw ApiException(_friendly(res.statusCode, desc.toString()), desc.toString());
+      throw ApiException(_friendly(res.statusCode, desc.toString()),
+          desc.toString(),
+          statusCode: res.statusCode);
     }
     return body['result'];
   }
@@ -97,10 +99,17 @@ class TelegramApi {
 
   // ---- Messaging ----
 
+  /// Escape user text for Telegram's HTML parse mode so literal
+  /// <, >, & in a message don't fail the whole send (400 error).
+  static String escapeHtml(String s) => s
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+
   Future<dynamic> sendMessage(int chatId, String text, {int? replyTo}) =>
       _post('sendMessage', {
         'chat_id': chatId,
-        'text': text,
+        'text': escapeHtml(text),
         'parse_mode': 'HTML',
         if (replyTo != null) 'reply_to_message_id': replyTo,
       });
@@ -187,9 +196,10 @@ class TelegramApi {
 }
 
 class ApiException implements Exception {
-  ApiException(this.message, this.raw);
+  ApiException(this.message, this.raw, {this.statusCode});
   final String message;
   final String raw;
+  final int? statusCode;
   @override
   String toString() => message;
 }

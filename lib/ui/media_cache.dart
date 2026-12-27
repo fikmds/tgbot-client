@@ -1,7 +1,11 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../api/telegram_api.dart';
 
@@ -12,47 +16,58 @@ class MediaCache {
   static final MediaCache instance = MediaCache._();
 
   static final Map<String, Uint8List> _mem = {};
-  static final Set<String> _inFlight = {};
+  static final Map<String, Future<Uint8List?>> _inFlight = {};
   static Directory? _dir;
+  static const _maxEntries = 40;
 
   static Future<Directory> _cacheDir() async {
     final d = _dir;
     if (d != null) return d;
-    final base = Directory.systemTemp; // replaced below on first use
-    _dir ??= Directory(
-        '${Platform.environment['HOME'] ?? base.path}/.tgclient_cache');
-    final dir = _dir!;
-    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final dir = await getTemporaryDirectory(); // correct per-platform
+    _dir = dir;
     return dir;
   }
 
   static Uint8List? get(String fileId) => _mem[fileId];
 
-  /// Memory hit → instant; disk hit → instant-ish; else download once.
-  static Future<Uint8List?> load(TelegramApi api, String fileId) async {
+  /// Memory hit → instant; disk hit → async; else download once.
+  /// Concurrent callers share the same in-flight future (no stuck
+  /// spinners, no duplicate downloads).
+  static Future<Uint8List?> load(TelegramApi api, String fileId) {
     final mem = _mem[fileId];
-    if (mem != null) return mem;
-    if (_inFlight.contains(fileId)) return null;
-    _inFlight.add(fileId);
+    if (mem != null) return SynchronousFuture<Uint8List?>(mem);
+    return _inFlight.putIfAbsent(fileId, () => _load(api, fileId));
+  }
+
+  static Future<Uint8List?> _load(TelegramApi api, String fileId) async {
     try {
       final dir = await _cacheDir();
       final f = File('${dir.path}/${Uri.encodeComponent(fileId)}');
-      if (f.existsSync() && f.lengthSync() > 0) {
-        final b = f.readAsBytesSync();
-        _mem[fileId] = b;
-        return b;
+      if (await f.exists()) {
+        final len = await f.length();
+        if (len > 0) {
+          final b = await f.readAsBytes();
+          _remember(fileId, b);
+          return b;
+        }
       }
       final b = Uint8List.fromList(await api.downloadFile(fileId));
-      _mem[fileId] = b;
-      // best-effort disk write
-      try {
-        f.writeAsBytesSync(b, flush: true);
-      } catch (_) {}
+      _remember(fileId, b);
+      // best-effort async disk write
+      unawaited(f.writeAsBytes(b, flush: true).catchError((_) {}));
       return b;
     } catch (_) {
       return null;
     } finally {
       _inFlight.remove(fileId);
+    }
+  }
+
+  static void _remember(String fileId, Uint8List b) {
+    _mem.remove(fileId); // move to end (insertion-order LRU)
+    _mem[fileId] = b;
+    while (_mem.length > _maxEntries) {
+      _mem.remove(_mem.keys.first);
     }
   }
 
