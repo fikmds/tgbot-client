@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tgbot_client/api/telegram_api.dart';
+import 'package:tgbot_client/core/bot_profile.dart';
 import 'package:tgbot_client/core/store.dart';
 import 'package:tgbot_client/l10n.dart';
 import 'package:tgbot_client/main.dart' as app;
