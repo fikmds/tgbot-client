@@ -275,7 +275,7 @@ extension BotProfileApi on TelegramApi {
   }
 
   /// Current chat info (title, photo, bio, username, ...).
-  Future<Map<String, dynamic>> getChat(int chatId) async =>
+  Future<Map<String, dynamic>> getChat(chatId) async =>
       Map<String, dynamic>.from(await _post('getChat', {'chat_id': chatId}) as Map);
 
   /// Bot avatar (works via getUserProfilePhotos on the bot's own id).

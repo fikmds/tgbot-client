@@ -109,6 +109,7 @@ const _id = {
       'Buat token dari @BotFather lalu paste di bawah.\nToken disimpan hanya di device lo.',
   'connect': 'Connect',
   'emptyToken': 'Token masih kosong',
+  'invalidToken': 'Format token salah. Contoh: 123456:AAHf3...',
   'searchChats': 'Cari chat…',
   'noChats': 'Belum ada chat.\nKirim pesan ke bot lo,\natau buka chat baru via tombol +',
   'newChat': 'Chat baru',

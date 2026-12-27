@@ -26,6 +26,11 @@ class _TokenScreenState extends State<TokenScreen> {
       setState(() => _error = L10n.of(context).t('emptyToken'));
       return;
     }
+    // Bot tokens look like 123456789:AAxxxxxxxx — reject nonsense early.
+    if (!RegExp(r'^\d{6,12}:[A-Za-z0-9_-]{20,}$').hasMatch(token)) {
+      setState(() => _error = L10n.of(context).t('invalidToken'));
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;

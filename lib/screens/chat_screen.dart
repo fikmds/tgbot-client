@@ -88,7 +88,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _messages.add(msg);
       }
       setState(() {});
-      _jumpBottom();
+      _jumpBottom(instant: true);
     }
     if (update.containsKey('callback_query')) {
       final cq = Map<String, dynamic>.from(update['callback_query'] as Map);
@@ -103,9 +103,16 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _jumpBottom() {
+  void _jumpBottom({bool instant = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
+      if (!_scroll.hasClients) return;
+      final nearBottom = _scroll.position.maxScrollExtent -
+              _scroll.position.pixels <
+          120;
+      if (!nearBottom && instant) return; // user is reading history
+      if (instant) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      } else {
         _scroll.animateTo(
           _scroll.position.maxScrollExtent,
           duration: const Duration(milliseconds: 250),
@@ -490,19 +497,19 @@ class _ChatScreenState extends State<ChatScreen> {
         onLongPress: () => _messageActions(m, index),
         child: Container(
           margin: EdgeInsets.fromLTRB(10, grouped ? 1.5 : 6, 10, 1.5),
-          padding: const EdgeInsets.fromLTRB(10, 7, 10, 3),
+          padding: const EdgeInsets.fromLTRB(12, 7, 12, 5),
           constraints: const BoxConstraints(maxWidth: 320),
           decoration: BoxDecoration(
             color: isCallback
                 ? Colors.deepPurple.shade900
                 : isOut
-                    ? Tg.bubbleOut
+                    ? const Color(0xFF7C6FF0)
                     : Tg.bubbleIn,
             borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(!isOut && grouped ? 5 : 16),
-              topRight: Radius.circular(isOut && grouped ? 5 : 16),
-              bottomLeft: Radius.circular(isOut ? 16 : 4),
-              bottomRight: Radius.circular(isOut ? 4 : 16),
+              topLeft: Radius.circular(!isOut && grouped ? 5 : 18),
+              topRight: Radius.circular(isOut && grouped ? 5 : 18),
+              bottomLeft: Radius.circular(isOut ? 18 : 5),
+              bottomRight: Radius.circular(isOut ? 5 : 18),
             ),
             boxShadow: [
               BoxShadow(
@@ -567,12 +574,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: [
                   Text(time,
                       style: const TextStyle(
-                          fontSize: 10, color: Colors.white54)),
+                          fontSize: 10.5,
+                          color: Colors.white54,
+                          height: 1.0)),
                   if (isOut)
                     const Padding(
-                      padding: EdgeInsets.only(left: 2),
-                      child: Icon(Icons.done,
-                          size: 12, color: Colors.white54),
+                      padding: EdgeInsets.only(left: 3),
+                      child: Icon(Icons.done_all,
+                          size: 12.5,
+                          color: Colors.white70),
                     ),
                 ],
               ),
