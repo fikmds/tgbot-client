@@ -15,6 +15,7 @@ import '../core/store.dart';
 import '../l10n.dart';
 import '../ui/glass.dart';
 import '../ui/media_cache.dart';
+import '../ui/toast.dart';
 import '../ui/media_widgets.dart';
 import 'chat_info_screen.dart';
 
@@ -291,8 +292,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
+    showGlassToast(context, msg);
   }
 
   // ---- message actions (Nekogram-style long-press menu) ----
@@ -465,14 +465,26 @@ class _ChatScreenState extends State<ChatScreen> {
     final rm = m['reply_markup'] is Map
         ? Map<String, dynamic>.from(m['reply_markup'] as Map)
         : null;
+    // Group consecutive messages from the same sender (Telegram-style).
+    final prev = index > 0 ? _messages[index - 1] : null;
+    final sameSender = prev != null &&
+        !prev.containsKey('callback_query') &&
+        !isCallback &&
+        (prev['out'] == true) == isOut &&
+        prev.containsKey('from') == m.containsKey('from') &&
+        (prev['from'] == null
+            ? true
+            : prev['from']['id'] ==
+                (m['from'] == null ? null : m['from']['id']));
+    final grouped = sameSender && !_showDateSeparator(index);
 
     return Align(
       alignment: isOut ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         onLongPress: () => _messageActions(m, index),
         child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+          margin: EdgeInsets.fromLTRB(10, grouped ? 1.5 : 6, 10, 1.5),
+          padding: const EdgeInsets.fromLTRB(10, 7, 10, 3),
           constraints: const BoxConstraints(maxWidth: 320),
           decoration: BoxDecoration(
             color: isCallback
@@ -481,8 +493,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     ? Tg.bubbleOut
                     : Tg.bubbleIn,
             borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(16),
-              topRight: const Radius.circular(16),
+              topLeft: Radius.circular(!isOut && grouped ? 5 : 16),
+              topRight: Radius.circular(isOut && grouped ? 5 : 16),
               bottomLeft: Radius.circular(isOut ? 16 : 4),
               bottomRight: Radius.circular(isOut ? 4 : 16),
             ),
@@ -498,7 +510,7 @@ class _ChatScreenState extends State<ChatScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!isOut && !isCallback && fromName.toString().isNotEmpty)
+              if (!isOut && !isCallback && !grouped && fromName.toString().isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 3),
                   child: Text(
@@ -569,9 +581,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (m.containsKey('photo')) {
       final fileId = TelegramApi.biggestPhotoFileId(m);
       if (fileId == null) return null;
-      final cached = MediaCache.get(fileId);
-      if (cached != null) return _photo(cached);
-      return _photoLoading(fileId);
+      return _photoWidget(fileId);
     }
     if (m.containsKey('sticker')) {
       final s = Map<String, dynamic>.from(m['sticker'] as Map);
@@ -673,49 +683,12 @@ class _ChatScreenState extends State<ChatScreen> {
     return null;
   }
 
-  Widget _photo(Uint8List bytes) => Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: GestureDetector(
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => PhotoViewerScreen(bytes: bytes),
-            )),
-            child: Image.memory(bytes,
-                width: 240, fit: BoxFit.cover, gaplessPlayback: true),
-          ),
-        ),
-      );
-
-  Widget _photoLoading(String fileId) => Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: 240,
-            height: 160,
-            color: Colors.white.withValues(alpha: 0.06),
-            child: FutureBuilder<Uint8List?>(
-              future: MediaCache.load(widget.api, fileId),
-              builder: (ctx, snap) {
-                if (snap.hasData) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) setState(() {});
-                  });
-                  return GestureDetector(
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => PhotoViewerScreen(bytes: snap.data!),
-                    )),
-                    child: Image.memory(snap.data!,
-                        width: 240, fit: BoxFit.cover, gaplessPlayback: true),
-                  );
-                }
-                return const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2));
-              },
-            ),
-          ),
-        ),
+  Widget _photoWidget(String fileId) => CachedPhoto(
+        api: widget.api,
+        fileId: fileId,
+        onOpen: (bytes) => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => PhotoViewerScreen(bytes: bytes),
+        )),
       );
 
   String _humanSize(int? bytes) {

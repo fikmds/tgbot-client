@@ -90,6 +90,17 @@ void main() {
     expect(en.t('searchChats'), 'Search chats…');
   });
 
+  test('BotProfile edits apply live', () {
+    final p = BotProfile.instance;
+    var notified = 0;
+    p.addListener(() => notified++);
+    p.applyName('NyaBot');
+    p.applyBio('hello');
+    expect(p.name, 'NyaBot');
+    expect(p.bio, 'hello');
+    expect(notified, 2);
+  });
+
   testWidgets('App shows token screen when no token is stored', (tester) async {
     final prefs = await SharedPreferences.getInstance();
     app.prefs = prefs;

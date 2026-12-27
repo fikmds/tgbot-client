@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
 import '../core/poll_service.dart';
+import '../core/bot_profile.dart';
 import '../core/store.dart';
 import '../l10n.dart';
 import '../main.dart' show prefs;
@@ -32,7 +33,6 @@ class _HomeShellState extends State<HomeShell> {
   bool _loading = true;
   String? _error;
   StreamSubscription<Map<String, dynamic>>? _sub;
-  Uint8List? _botPhoto;
 
   @override
   void initState() {
@@ -49,7 +49,7 @@ class _HomeShellState extends State<HomeShell> {
     await PollService.instance.start(_api);
     _sub = PollService.instance.stream.listen((_) => _reloadChats());
     await _reloadChats();
-    _loadBotAvatar();
+    BotProfile.instance.refresh(_api);
   }
 
   @override
@@ -75,19 +75,6 @@ class _HomeShellState extends State<HomeShell> {
         _error = e.toString();
       });
     }
-  }
-
-  Future<void> _loadBotAvatar() async {
-    try {
-      final photos = await _api.myProfilePhotos();
-      if (photos.isNotEmpty && mounted) {
-        final sizes =
-            (photos.first['sizes'] as List).cast<Map<String, dynamic>>();
-        final bytes = Uint8List.fromList(
-            await _api.downloadFile(sizes.last['file_id'].toString()));
-        setState(() => _botPhoto = bytes);
-      }
-    } catch (_) {/* optional */}
   }
 
   void _applyFilter() {
@@ -206,8 +193,19 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final botName = prefs.getString('bot_name') ?? 'Bot';
-    final botUsername = prefs.getString('bot_username') ?? '';
+    return AnimatedBuilder(
+      animation: BotProfile.instance,
+      builder: (context, _) {
+        final botName = BotProfile.instance.firstName;
+        final botUsername = BotProfile.instance.username;
+        final botPhoto = BotProfile.instance.photo;
+        return _buildBody(context, botName, botUsername, botPhoto);
+      },
+    );
+  }
+
+  Widget _buildBody(BuildContext context, String botName, String botUsername,
+      Uint8List? botPhoto) {
     return TgBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -236,8 +234,9 @@ class _HomeShellState extends State<HomeShell> {
                               child: TgAvatar(
                                 name: botName,
                                 size: 52,
-                                photoBytes:
-                                    _botPhoto == null ? null : MemoryImage(_botPhoto!),
+                                photoBytes: botPhoto == null
+                                    ? null
+                                    : MemoryImage(botPhoto),
                               ),
                             ),
                             const SizedBox(width: 12),

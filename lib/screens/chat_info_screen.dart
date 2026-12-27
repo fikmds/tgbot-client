@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/telegram_api.dart';
 import '../ui/glass.dart';
+import '../ui/toast.dart';
 
 /// Chat info viewer: avatar, title, username, id, bio/description.
 class ChatInfoScreen extends StatefulWidget {
